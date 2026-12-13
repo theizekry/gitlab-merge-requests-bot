@@ -224,20 +224,16 @@ for TARGET_BRANCH in "${TARGET_BRANCHES[@]}"; do
   fi
 done
 
-# Function to check if a Merge Request already exists for the source and target branch
-check_existing_mr() {
+# Function to get the URL of the opened Merge Request for the source and target branch
+get_existing_mr_url() {
   local target_branch=$1
-  local response
-  response=$(curl --silent --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$GITLAB_URL/projects/$GITLAB_PROJECT_ID/merge_requests?state=opened")
 
-  existing_mr_url=$(echo "$response" | grep -o "\"web_url\":\"[^\"]*\"" | grep "$target_branch" | cut -d '"' -f 4)
-
-  if [[ -n "$existing_mr_url" ]]; then
-    echo "$existing_mr_url"
-    return 0  # MR already exists
-  else
-    return 1  # No existing MR found
-  fi
+  curl --silent --get --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+    --data-urlencode "state=opened" \
+    --data-urlencode "source_branch=$SOURCE_BRANCH" \
+    --data-urlencode "target_branch=$target_branch" \
+    "$GITLAB_URL/projects/$GITLAB_PROJECT_ID/merge_requests" \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["web_url"])' 2>/dev/null
 }
 
 # Loop through each target branch and validate before creating a merge request
@@ -262,6 +258,12 @@ for TARGET_BRANCH in "${TARGET_BRANCHES[@]}"; do
       echo "  Click here to view: $MERGE_REQUEST_URL"
     elif echo "$response" | grep -qo "already exists"; then
       warning "❗️ Merge Request already exists for $SOURCE_BRANCH → $TARGET_BRANCH. Skipped..."
+      EXISTING_MR_URL=$(get_existing_mr_url "$TARGET_BRANCH")
+      if [[ -n "$EXISTING_MR_URL" ]]; then
+        echo "  Click here to view: $EXISTING_MR_URL"
+      else
+        echo "  Could not fetch the existing Merge Request URL."
+      fi
     else
       error "❗️ Failed to create Merge Request for $TARGET_BRANCH." false
     fi
